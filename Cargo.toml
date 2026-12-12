@@ -1,0 +1,11 @@
+[package]
+name = "rustmdown"
+version = "1.0.2"
+edition = "2021"
+description = "Visor de Markdown nativo - app propia tipo editor"
+authors = ["cristiang"]
+
+[dependencies]
+eframe = "0.25"
+egui_commonmark = "0.11"
+rfd = "0.14"
