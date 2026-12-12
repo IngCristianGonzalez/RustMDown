@@ -273,10 +273,10 @@ impl eframe::App for RustMDownApp {
                         if ui.button(mode).on_hover_text("Cambiar tema").clicked() { self.dark_mode = !self.dark_mode; }
                         ui.separator();
                         if !is_mobile {
-                            if ui.selectable_label(self.show_library, "◧ Biblioteca").on_hover_text("Mostrar/ocultar biblioteca").clicked() { self.show_library = !self.show_library; }
+                            if ui.selectable_label(self.show_library, "Biblioteca").on_hover_text("Mostrar/ocultar biblioteca").clicked() { self.show_library = !self.show_library; }
                         }
                         if !is_tablet {
-                            if ui.selectable_label(self.show_index, "≡ Índice").on_hover_text("Mostrar/ocultar índice").clicked() { self.show_index = !self.show_index; }
+                            if ui.selectable_label(self.show_index, "Índice").on_hover_text("Mostrar/ocultar índice").clicked() { self.show_index = !self.show_index; }
                         }
                         ui.separator();
                         ui.label(egui::RichText::new(format!("{} archivos", self.tabs.len())).small().color(TEXT_SECONDARY));
@@ -421,9 +421,9 @@ impl eframe::App for RustMDownApp {
                                     let text = text.clone();
                                     let indent = ((level - 1) as f32) * 10.0;
                                     let (icon, icon_color) = match level {
-                                        1 => ("◆", ACCENT_BLUE),
-                                        2 => ("◇", ACCENT_BLUE.linear_multiply(0.7)),
-                                        3 => ("▪", TEXT_SECONDARY),
+                                        1 => ("●", ACCENT_BLUE),
+                                        2 => ("○", ACCENT_BLUE.linear_multiply(0.7)),
+                                        3 => ("–", TEXT_SECONDARY),
                                         _ => ("·", TEXT_MUTED),
                                     };
                                     let size = match level { 1 => 13.5, 2 => 13.0, _ => 12.0 };
@@ -559,6 +559,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
+            .with_maximized(true)
             .with_title("RustMDown")
             .with_icon(eframe::icon_data::from_png_bytes(&include_bytes!("../assets/icon.png")[..]).unwrap_or_default()),
         ..Default::default()

@@ -9,3 +9,10 @@ authors = ["cristiang"]
 eframe = "0.25"
 egui_commonmark = "0.11"
 rfd = "0.14"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+panic = "abort"
+strip = true
