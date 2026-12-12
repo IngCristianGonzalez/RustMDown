@@ -317,13 +317,21 @@ impl eframe::App for RustMDownApp {
         if show_library {
             egui::SidePanel::left("biblioteca")
                 .resizable(true)
-                .default_width(220.0)
-                .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 12.0)).outer_margin(egui::Margin{ left: SAFE_OUTER, right: 8.0, top: 8.0, bottom: SAFE_OUTER}))
+                .default_width(240.0)
+                .frame(egui::Frame::none()
+                    .fill(if self.dark_mode { SURFACE } else { SURFACE_LIGHT })
+                    .stroke(egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT }))
+                    .rounding(egui::Rounding::same(RADIUS))
+                    .inner_margin(egui::Margin::symmetric(12.0, 12.0))
+                    .outer_margin(egui::Margin{ left: SAFE_OUTER, right: 8.0, top: 8.0, bottom: SAFE_OUTER})
+                    .shadow(egui::epaint::Shadow{ extrusion: 8.0, color: if self.dark_mode { egui::Color32::from_black_alpha(25)} else { egui::Color32::from_black_alpha(8)} })
+                )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("📚").size(16.0));
                         ui.heading(egui::RichText::new("Biblioteca").size(14.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("＋").on_hover_text("Añadir archivos").clicked() { self.open_dialog_multi(); }
+                            if ui.add(egui::Button::new("＋").small()).on_hover_text("Añadir archivos").clicked() { self.open_dialog_multi(); }
                         });
                     });
                     ui.add_space(6.0);
@@ -353,7 +361,10 @@ impl eframe::App for RustMDownApp {
                                 } else { f };
                                 row_frame.show(ui, |ui| {
                                     ui.horizontal(|ui| {
-                                        ui.label(egui::RichText::new("▸").small().color(if is_current { ACCENT_BLUE } else { TEXT_MUTED }));
+                                        // Icono archivo + indicador selección
+                                        let icon = if is_current { "●" } else { "○" };
+                                        ui.label(egui::RichText::new(icon).size(9.0).color(if is_current { ACCENT_BLUE } else { TEXT_MUTED }));
+                                        ui.label(egui::RichText::new("📄").size(14.0).color(if is_current { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY }));
                                         // Geist Mono para nombre archivo
                                         let rt = egui::RichText::new(title).size(13.0).family(egui::FontFamily::Monospace).strong().color(if is_current { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY });
                                         let resp = ui.selectable_label(is_current, rt).on_hover_text("Abrir archivo");
@@ -370,10 +381,20 @@ impl eframe::App for RustMDownApp {
         if show_index {
             egui::SidePanel::right("indice")
                 .resizable(true)
-                .default_width(240.0)
-                .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 12.0)).outer_margin(egui::Margin{ left: 8.0, right: SAFE_OUTER, top: 8.0, bottom: SAFE_OUTER}))
+                .default_width(260.0)
+                .frame(egui::Frame::none()
+                    .fill(if self.dark_mode { SURFACE } else { SURFACE_LIGHT })
+                    .stroke(egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT }))
+                    .rounding(egui::Rounding::same(RADIUS))
+                    .inner_margin(egui::Margin::symmetric(12.0, 12.0))
+                    .outer_margin(egui::Margin{ left: 8.0, right: SAFE_OUTER, top: 8.0, bottom: SAFE_OUTER})
+                    .shadow(egui::epaint::Shadow{ extrusion: 8.0, color: if self.dark_mode { egui::Color32::from_black_alpha(25)} else { egui::Color32::from_black_alpha(8)} })
+                )
                 .show(ctx, |ui| {
-                    ui.heading(egui::RichText::new("Índice").size(14.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("📑").size(16.0));
+                        ui.heading(egui::RichText::new("Índice").size(14.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                    });
                     ui.add_space(6.0);
                     ui.separator();
                     if let Some(tab) = self.tabs.get(self.current) {
@@ -384,19 +405,36 @@ impl eframe::App for RustMDownApp {
                             ui.label(egui::RichText::new("Usa # Título en Markdown").small().color(TEXT_MUTED));
                         } else {
                             egui::ScrollArea::vertical().show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 6.0;
                                 for (level, text) in headings {
-                                    let indent = ((level - 1) as f32) * 12.0;
-                                    ui.horizontal(|ui| {
-                                        ui.add_space(indent);
-                                        // Guía sutil nivel
-                                        if level > 1 { ui.label(egui::RichText::new("·").color(TEXT_MUTED)); }
-                                        let size = match level { 1 => 13.5, 2 => 13.0, _ => 12.0 };
-                                        let btn = egui::Button::new(egui::RichText::new(text.clone()).size(size).color(if level==1 { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY })).frame(false);
-                                        let resp = ui.add(btn).on_hover_text("Ir al encabezado");
-                                        // Enlace sutil: hover muestra acento
-                                        if resp.hovered() { ui.painter().rect_filled(resp.rect.expand(2.0), egui::Rounding::same(4.0), ACCENT_BLUE.linear_multiply(0.08)); }
-                                    });
-                                    ui.add_space(2.0);
+                                    let indent = ((level - 1) as f32) * 10.0;
+                                    let (icon, icon_color) = match level {
+                                        1 => ("◆", ACCENT_BLUE),
+                                        2 => ("◇", ACCENT_BLUE.linear_multiply(0.7)),
+                                        3 => ("▪", TEXT_SECONDARY),
+                                        _ => ("·", TEXT_MUTED),
+                                    };
+                                    let size = match level { 1 => 13.5, 2 => 13.0, _ => 12.0 };
+                                    let weight_color = if level==1 { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY };
+                                    let is_h1 = level==1;
+                                    egui::Frame::none()
+                                        .fill(if is_h1 { if self.dark_mode { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 10)} else { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 8)} } else { egui::Color32::TRANSPARENT })
+                                        .rounding(egui::Rounding::same(6.0))
+                                        .inner_margin(egui::Margin::symmetric(6.0, 4.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.add_space(indent);
+                                                ui.label(egui::RichText::new(icon).size(if level==1 {10.0} else {9.0}).color(icon_color));
+                                                ui.add_space(2.0);
+                                                let mut rt = egui::RichText::new(text.clone()).size(size).color(weight_color);
+                                                if is_h1 { rt = rt.strong(); }
+                                                let btn = egui::Button::new(rt).frame(false);
+                                                let resp = ui.add(btn).on_hover_text("Ir al encabezado");
+                                                if resp.hovered() {
+                                                    ui.painter().rect_filled(resp.rect.expand(2.0), egui::Rounding::same(4.0), ACCENT_BLUE.linear_multiply(0.08));
+                                                }
+                                            });
+                                        });
                                 }
                             });
                         }
