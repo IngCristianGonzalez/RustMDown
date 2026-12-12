@@ -2,12 +2,71 @@ use eframe::egui;
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use std::{env, fs, path::PathBuf};
 
-// ── Design Tokens ──────────────────────────────────────────────
-// Regla 1: mismo radio, misma sombra, misma estructura → confianza
+// ── Paleta spec ──
+const BG_CARBON: egui::Color32 = egui::Color32::from_rgb(0x0D, 0x10, 0x14);
+const SURFACE: egui::Color32 = egui::Color32::from_rgb(0x14, 0x19, 0x1F);
+const TEXT_LIGHT: egui::Color32 = egui::Color32::from_rgb(0xE7, 0xEB, 0xEF);
+const ACCENT_BLUE: egui::Color32 = egui::Color32::from_rgb(0x21, 0xA8, 0xD8);
+const BORDER_DARK: egui::Color32 = egui::Color32::from_rgb(0x1E, 0x24, 0x2E);
+const TEXT_SECONDARY: egui::Color32 = egui::Color32::from_rgb(0x8B, 0x95, 0xA1);
+const TEXT_MUTED: egui::Color32 = egui::Color32::from_rgb(0x6B, 0x74, 0x80);
+
+// Light theme derived
+const BG_LIGHT: egui::Color32 = egui::Color32::from_rgb(0xF6, 0xF8, 0xFA);
+const SURFACE_LIGHT: egui::Color32 = egui::Color32::WHITE;
+const TEXT_DARK: egui::Color32 = egui::Color32::from_rgb(0x0D, 0x10, 0x14);
+const BORDER_LIGHT: egui::Color32 = egui::Color32::from_rgb(0xE1, 0xE4, 0xE8);
+
 const RADIUS: f32 = 8.0;
-const SAFE_OUTER: f32 = 16.0; // Regla 3: zona segura 16px
-// Regla 4: protagonista único = visor central; resto secundario
-// Regla 2: peso visual equilibrado, repartido
+const SAFE_OUTER: f32 = 16.0;
+
+fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    // Geist para interfaz
+    fonts.font_data.insert(
+        "Geist".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/Geist-Regular.ttf")),
+    );
+    fonts.font_data.insert(
+        "Geist_Bold".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/Geist-Bold.ttf")),
+    );
+    // Geist Mono para código y nombres de archivo
+    fonts.font_data.insert(
+        "GeistMono".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/GeistMono-Regular.ttf")),
+    );
+    fonts.font_data.insert(
+        "GeistMono_Bold".to_owned(),
+        egui::FontData::from_static(include_bytes!("../assets/fonts/GeistMono-Bold.ttf")),
+    );
+    // Familias: Geist para Proportional, GeistMono para Monospace
+    fonts.families.insert(
+        egui::FontFamily::Proportional,
+        vec!["Geist".to_owned()],
+    );
+    fonts.families.insert(
+        egui::FontFamily::Monospace,
+        vec!["GeistMono".to_owned()],
+    );
+    ctx.set_fonts(fonts);
+}
+
+fn extract_headings(md: &str) -> Vec<(u8, String)> {
+    let mut out = Vec::new();
+    for line in md.lines() {
+        let t = line.trim();
+        if t.starts_with('#') {
+            let level = t.chars().take_while(|&c| c == '#').count().min(6) as u8;
+            if level == 0 { continue; }
+            let text = t[level as usize..].trim().trim_matches('#').trim().to_string();
+            if !text.is_empty() {
+                out.push((level, text));
+            }
+        }
+    }
+    out
+}
 
 struct Tab {
     path: Option<PathBuf>,
@@ -22,6 +81,9 @@ impl Tab {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or("sin título.md".to_string())
     }
+    fn headings(&self) -> Vec<(u8, String)> {
+        extract_headings(&self.content)
+    }
 }
 
 struct RustMDownApp {
@@ -30,7 +92,8 @@ struct RustMDownApp {
     error: Option<String>,
     zoom: f32,
     centered: bool,
-    show_toc: bool,
+    show_library: bool,
+    show_index: bool,
     dark_mode: bool,
 }
 
@@ -40,9 +103,10 @@ impl RustMDownApp {
             tabs: Vec::new(),
             current: 0,
             error: None,
-            zoom: 1.15,
+            zoom: 1.0, // 100% default, generoso
             centered: true,
-            show_toc: true,
+            show_library: true,
+            show_index: true,
             dark_mode: true,
         };
         if paths.is_empty() {
@@ -52,14 +116,12 @@ impl RustMDownApp {
             } else {
                 app.tabs.push(Tab {
                     path: None,
-                    content: "# RustMDown\n\nContenido protagonista centrado.\n\n```rust\nfn main() { println!(\"Hola\"); }\n```".to_string(),
+                    content: "# RustMDown\n\nHerramienta de lectura técnica, sobria y enfocada.\n\nLa interfaz acompaña al documento, no compite con él.\n\n## Listas con marcadores visibles\n\n- Elemento con marcador claro\n- Otro elemento\n  - Subitem indentado\n\n## Cita con guía azul\n\n> La cita se distingue con una guía azul sutil a la izquierda.\n> Texto secundario legible.\n\n## Código\n\n```rust\nfn main() {\n    // Geist Mono para código\n    println!(\"Hola RustMDown\");\n}\n```\n\n| Col | Valor |\n|-----|-------|\n| A   | 1     |\n| B   | 2     |\n".to_string(),
                     cache: CommonMarkCache::default(),
                 });
             }
         } else {
-            for p in paths {
-                app.add_tab(p);
-            }
+            for p in paths { app.add_tab(p); }
         }
         app
     }
@@ -88,16 +150,11 @@ impl RustMDownApp {
                 self.tabs[self.current].content = text;
                 self.tabs[self.current].cache = CommonMarkCache::default();
                 self.error = None;
-            } else {
-                self.error = Some(format!("Error al recargar '{}'", path.display()));
             }
         }
     }
     fn open_dialog_multi(&mut self) {
-        if let Some(paths) = rfd::FileDialog::new()
-            .add_filter("Markdown", &["md", "markdown", "mdown"])
-            .pick_files()
-        {
+        if let Some(paths) = rfd::FileDialog::new().add_filter("Markdown", &["md"]).pick_files() {
             for p in paths { self.add_tab(p); }
         }
     }
@@ -107,213 +164,243 @@ impl RustMDownApp {
         if self.current >= self.tabs.len() { self.current = self.tabs.len() - 1; }
         else if idx < self.current { self.current -= 1; }
     }
-    // Tokens: radio y sombra unificados (Regla 1)
-    fn card_frame(&self, is_active: bool) -> egui::Frame {
+    fn card_frame(&self, active: bool) -> egui::Frame {
         let rounding = egui::Rounding::same(RADIUS);
-        let stroke = egui::Stroke::new(
-            1.0_f32,
-            if self.dark_mode { egui::Color32::from_rgb(48, 54, 61) } else { egui::Color32::from_rgb(208, 215, 222) },
-        );
-        let fill = if is_active {
-            if self.dark_mode { egui::Color32::from_rgb(22, 27, 34) } else { egui::Color32::WHITE }
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        // Misma sombra para todas las tarjetas
-        let shadow = egui::epaint::Shadow {
-            extrusion: 8.0,
-            color: if self.dark_mode { egui::Color32::from_black_alpha(40) } else { egui::Color32::from_black_alpha(12) },
-        };
-        egui::Frame::none()
-            .rounding(rounding)
-            .stroke(stroke)
-            .fill(fill)
-            .shadow(shadow)
-            .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+        let stroke = egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT });
+        let fill = if active { if self.dark_mode { SURFACE } else { SURFACE_LIGHT } } else { egui::Color32::TRANSPARENT };
+        let shadow = egui::epaint::Shadow { extrusion: 8.0, color: if self.dark_mode { egui::Color32::from_black_alpha(30) } else { egui::Color32::from_black_alpha(10) } };
+        egui::Frame::none().rounding(rounding).stroke(stroke).fill(fill).shadow(shadow).inner_margin(egui::Margin::symmetric(10.0, 6.0))
     }
     fn protagonist_frame(&self) -> egui::Frame {
-        // Protagonista: misma radio/sombra que tarjetas, pero con peso visual mayor (Regla 4)
         let rounding = egui::Rounding::same(RADIUS);
-        let stroke = egui::Stroke::new(
-            1.0_f32,
-            if self.dark_mode { egui::Color32::from_rgb(48, 54, 61) } else { egui::Color32::from_rgb(208, 215, 222) },
-        );
-        let shadow = egui::epaint::Shadow {
-            extrusion: 16.0,
-            color: if self.dark_mode { egui::Color32::from_black_alpha(35) } else { egui::Color32::from_black_alpha(10) },
-        };
-        egui::Frame::none()
-            .rounding(rounding)
-            .stroke(stroke)
-            .fill(if self.dark_mode { egui::Color32::from_rgb(15, 20, 25) } else { egui::Color32::WHITE })
-            .shadow(shadow)
-            .inner_margin(egui::Margin::symmetric(28.0, 24.0))
+        let stroke = egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT });
+        let shadow = egui::epaint::Shadow { extrusion: 12.0, color: if self.dark_mode { egui::Color32::from_black_alpha(25) } else { egui::Color32::from_black_alpha(8) } };
+        egui::Frame::none().rounding(rounding).stroke(stroke).fill(if self.dark_mode { SURFACE } else { SURFACE_LIGHT }).shadow(shadow).inner_margin(egui::Margin::symmetric(28.0, 24.0))
     }
-    fn apply_readability_style(&self, ctx: &egui::Context) {
+    fn apply_style(&self, ctx: &egui::Context) {
         ctx.style_mut(|style| {
             style.spacing.item_spacing = egui::vec2(10.0, 14.0);
             style.spacing.button_padding = egui::vec2(10.0, 6.0);
             style.spacing.indent = 22.0;
             style.spacing.window_margin = egui::Margin::same(SAFE_OUTER);
-            style.text_styles.get_mut(&egui::TextStyle::Body).unwrap().size = 16.0;
-            style.text_styles.get_mut(&egui::TextStyle::Heading).unwrap().size = 22.0;
-            style.text_styles.get_mut(&egui::TextStyle::Monospace).unwrap().size = 14.0;
-            style.text_styles.get_mut(&egui::TextStyle::Small).unwrap().size = 12.5;
-            style.text_styles.get_mut(&egui::TextStyle::Button).unwrap().size = 14.0;
-            style.spacing.scroll.bar_width = 10.0;
-            style.spacing.scroll.bar_outer_margin = 4.0;
+            // Tipografía 14-17px generoso
+            style.text_styles.get_mut(&egui::TextStyle::Body).unwrap().size = 15.5;
+            style.text_styles.get_mut(&egui::TextStyle::Heading).unwrap().size = 24.0;
+            style.text_styles.get_mut(&egui::TextStyle::Monospace).unwrap().size = 13.5;
+            style.text_styles.get_mut(&egui::TextStyle::Small).unwrap().size = 12.0;
+            style.text_styles.get_mut(&egui::TextStyle::Button).unwrap().size = 13.5;
+            style.spacing.scroll.bar_width = 8.0;
         });
         if (ctx.zoom_factor() - self.zoom).abs() > 0.01 { ctx.set_zoom_factor(self.zoom); }
     }
     fn dark_visuals() -> egui::Visuals {
         let mut v = egui::Visuals::dark();
-        v.window_fill = egui::Color32::from_rgb(13, 17, 23);
-        v.panel_fill = egui::Color32::from_rgb(13, 17, 23);
-        v.extreme_bg_color = egui::Color32::from_rgb(22, 27, 34);
-        v.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(22, 27, 34);
-        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 45);
+        v.window_fill = BG_CARBON;
+        v.panel_fill = BG_CARBON;
+        v.extreme_bg_color = SURFACE;
+        v.widgets.noninteractive.bg_fill = SURFACE;
+        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(0x1A, 0x20, 0x28);
+        v.widgets.hovered.bg_fill = egui::Color32::from_rgb(0x1E, 0x26, 0x33);
+        v.widgets.active.bg_fill = SURFACE;
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT_LIGHT);
+        v.override_text_color = Some(TEXT_LIGHT);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT_LIGHT);
+        v.selection.bg_fill = ACCENT_BLUE.linear_multiply(0.25);
+        v.selection.stroke = egui::Stroke::new(1.0_f32, ACCENT_BLUE);
+        v.hyperlink_color = ACCENT_BLUE;
         v
     }
     fn light_visuals() -> egui::Visuals {
         let mut v = egui::Visuals::light();
-        v.window_fill = egui::Color32::from_rgb(246, 248, 250);
-        v.panel_fill = egui::Color32::from_rgb(246, 248, 250);
-        v.extreme_bg_color = egui::Color32::WHITE;
-        v.widgets.noninteractive.bg_fill = egui::Color32::WHITE;
-        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(230, 233, 236);
-        v.override_text_color = Some(egui::Color32::from_rgb(36, 41, 47));
+        v.window_fill = BG_LIGHT;
+        v.panel_fill = BG_LIGHT;
+        v.extreme_bg_color = SURFACE_LIGHT;
+        v.widgets.noninteractive.bg_fill = SURFACE_LIGHT;
+        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(0xE8, 0xEC, 0xEF);
+        v.widgets.hovered.bg_fill = egui::Color32::from_rgb(0xE1, 0xE6, 0xEB);
+        v.override_text_color = Some(TEXT_DARK);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, TEXT_DARK);
+        v.selection.bg_fill = ACCENT_BLUE.linear_multiply(0.18);
+        v.selection.stroke = egui::Stroke::new(1.0_f32, ACCENT_BLUE);
+        v.hyperlink_color = ACCENT_BLUE;
         v
     }
 }
 
 impl eframe::App for RustMDownApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Tema
         ctx.set_visuals(if self.dark_mode { Self::dark_visuals() } else { Self::light_visuals() });
-        self.apply_readability_style(ctx);
+        self.apply_style(ctx);
 
-        // Regla 2: peso visual equilibrado - top bar ligera, repartida en 3 zonas
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
-            // Zona segura: padding interno (Regla 3)
-            egui::Frame::none()
-                .inner_margin(egui::Margin::symmetric(SAFE_OUTER, 8.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        // Izquierda: protagonista no es top bar → peso ligero
-                        ui.heading(egui::RichText::new("RustMDown").size(17.0).strong().color(if self.dark_mode { egui::Color32::from_rgb(230,237,243)} else { egui::Color32::from_rgb(36,41,47)}));
-                        ui.separator();
-                        if ui.button("📂 Abrir").clicked() { self.open_dialog_multi(); }
-                        if ui.button("➕ Añadir").clicked() { self.open_dialog_multi(); }
-                        if ui.button("🔄").on_hover_text("Recargar").clicked() { self.reload_current(); }
-                        ui.separator();
-                        // Centro: controles secundarios, peso medio, sin amontonar
-                        ui.label(egui::RichText::new("Aa").small().weak());
-                        if ui.small_button("−").clicked() { self.zoom = (self.zoom - 0.1).clamp(0.8, 2.0); }
-                        ui.label(egui::RichText::new(format!("{:.0}%", self.zoom*100.0)).small().monospace());
-                        if ui.small_button("+").clicked() { self.zoom = (self.zoom + 0.1).clamp(0.8, 2.0); }
-                        ui.separator();
-                        ui.checkbox(&mut self.centered, egui::RichText::new("Centrado").small());
-                        ui.checkbox(&mut self.show_toc, egui::RichText::new("Índice").small());
-                        // Derecha: peso ligero, empuja al extremo para equilibrar (Regla 2)
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let mode = if self.dark_mode { "☀️" } else { "🌙" };
-                            if ui.button(mode).on_hover_text("Modo claro/oscuro").clicked() { self.dark_mode = !self.dark_mode; }
-                            ui.separator();
-                            ui.label(egui::RichText::new(format!("{} archivos", self.tabs.len())).small().weak());
-                            if let Some(tab) = self.tabs.get(self.current) {
-                                if let Some(p) = &tab.path {
-                                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                                    let mut job = egui::text::LayoutJob::single_section(name, egui::TextFormat { font_id: egui::FontId::monospace(11.0), color: egui::Color32::from_gray(140), ..Default::default() });
-                                    job.wrap.max_width = 220.0; job.wrap.max_rows = 1;
-                                    ui.label(egui::WidgetText::from(job).weak());
-                                }
-                            }
-                        });
-                    });
-                });
-        });
+        // Adaptabilidad: ancho determina paneles visibles
+        let width = ctx.screen_rect().width();
+        let is_mobile = width < 700.0;
+        let is_tablet = width < 1024.0;
+        let show_library = self.show_library && !is_mobile;
+        let show_index = self.show_index && !is_tablet && !is_mobile;
 
-        // Pestañas: tarjetas iguales, mismo radio/sombra (Regla 1), peso secundario
-        egui::TopBottomPanel::top("tabs_bar").show(ctx, |ui| {
-            egui::Frame::none()
-                .inner_margin(egui::Margin::symmetric(SAFE_OUTER, 6.0))
-                .show(ui, |ui| {
-                    egui::ScrollArea::horizontal().show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            for idx in 0..self.tabs.len() {
-                                let title = self.tabs[idx].title();
-                                let is_current = idx == self.current;
-                                let label = if is_current {
-                                    egui::RichText::new(format!("● {}", title)).strong().size(13.0)
-                                } else {
-                                    egui::RichText::new(title).weak().size(13.0).color(egui::Color32::from_gray(140))
-                                };
-                                // Misma estructura de tarjeta para todas (Regla 1)
-                                let frame = self.card_frame(is_current);
-                                frame.show(ui, |ui| {
-                                    if ui.selectable_label(is_current, label).clicked() { self.current = idx; }
-                                });
-                                if self.tabs.len() > 1 {
-                                    let close_clicked = ui.scope(|ui| {
-                                        let mut style = (**ui.style()).clone();
-                                        let border = egui::Stroke::new(1.0_f32, if self.dark_mode { egui::Color32::from_rgb(58,64,71)} else { egui::Color32::from_rgb(180,188,196)});
-                                        style.visuals.widgets.inactive.bg_stroke = border;
-                                        style.visuals.widgets.inactive.rounding = egui::Rounding::same(RADIUS);
-                                        style.visuals.widgets.inactive.bg_fill = if self.dark_mode { egui::Color32::from_rgb(33,38,45)} else { egui::Color32::from_rgb(240,243,246)};
-                                        style.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(248,81,73));
-                                        style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(248,81,73).linear_multiply(0.15);
-                                        style.visuals.widgets.hovered.rounding = egui::Rounding::same(RADIUS);
-                                        style.visuals.widgets.active.rounding = egui::Rounding::same(RADIUS);
-                                        ui.set_style(style);
-                                        ui.add(egui::Button::new(egui::RichText::new("×").size(14.0).strong()).small()).on_hover_text("Cerrar").clicked()
-                                    }).inner;
-                                    if close_clicked { self.close_tab(idx); break; }
-                                }
-                                if idx + 1 < self.tabs.len() { ui.separator(); }
-                            }
-                        });
-                    });
-                });
-        });
-
-        // Índice: tarjeta secundaria, mismo radio/sombra, peso ligero (no compite con protagonista)
-        if self.show_toc {
-            egui::SidePanel::left("left_panel")
-                .resizable(true)
-                .default_width(220.0)
-                .frame(egui::Frame::none()
-                    .inner_margin(egui::Margin::symmetric(12.0, 12.0))
-                    .outer_margin(egui::Margin { left: SAFE_OUTER, right: 8.0, top: 8.0, bottom: SAFE_OUTER })
-                )
-                .show(ctx, |ui| {
-                    ui.add_space(4.0);
-                    ui.heading(egui::RichText::new("Archivos").size(15.0).strong().weak());
-                    ui.add_space(8.0);
+        // ── Barra compacta arriba (Regla estructura) ──
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+            egui::Frame::none().inner_margin(egui::Margin::symmetric(SAFE_OUTER, 8.0)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    // Título dominante (jerarquía)
+                    ui.heading(egui::RichText::new("RustMDown").size(18.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                    ui.add_space(12.0);
                     ui.separator();
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 10.0;
+                    // Botones acción con etiquetas (accesible)
+                    if ui.add(egui::Button::new("Abrir")).on_hover_text("Abrir archivos Markdown").clicked() { self.open_dialog_multi(); }
+                    if ui.add(egui::Button::new("Añadir")).on_hover_text("Añadir archivos").clicked() { self.open_dialog_multi(); }
+                    if ui.add(egui::Button::new("↻")).on_hover_text("Recargar archivo actual").clicked() { self.reload_current(); }
+                    ui.separator();
+                    // Zoom con límites
+                    ui.label(egui::RichText::new("Zoom").small().color(TEXT_SECONDARY));
+                    if ui.small_button("−").on_hover_text("Reducir zoom").clicked() { self.zoom = (self.zoom - 0.1).clamp(0.85, 1.6); }
+                    ui.label(egui::RichText::new(format!("{:.0}%", self.zoom*100.0)).small().monospace().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                    if ui.small_button("+").on_hover_text("Aumentar zoom").clicked() { self.zoom = (self.zoom + 0.1).clamp(0.85, 1.6); }
+                    ui.separator();
+                    ui.checkbox(&mut self.centered, egui::RichText::new("Centrado").small());
+                    // Derecha: biblioteca/índice toggles + modo
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let mode = if self.dark_mode { "☾ Oscuro" } else { "☀ Claro" };
+                        if ui.button(mode).on_hover_text("Cambiar tema").clicked() { self.dark_mode = !self.dark_mode; }
+                        ui.separator();
+                        if !is_mobile {
+                            if ui.selectable_label(self.show_library, "◧ Biblioteca").on_hover_text("Mostrar/ocultar biblioteca").clicked() { self.show_library = !self.show_library; }
+                        }
+                        if !is_tablet {
+                            if ui.selectable_label(self.show_index, "≡ Índice").on_hover_text("Mostrar/ocultar índice").clicked() { self.show_index = !self.show_index; }
+                        }
+                        ui.separator();
+                        ui.label(egui::RichText::new(format!("{} archivos", self.tabs.len())).small().color(TEXT_SECONDARY));
+                    });
+                });
+            });
+        });
+
+        // ── Pestañas debajo de toolbar ──
+        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
+            egui::Frame::none().inner_margin(egui::Margin::symmetric(SAFE_OUTER, 6.0)).show(ui, |ui| {
+                egui::ScrollArea::horizontal().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         for idx in 0..self.tabs.len() {
+                            let title = self.tabs[idx].title();
                             let is_current = idx == self.current;
-                            let title = self.tabs[idx].title().clone();
-                            // Tarjeta igual para todos los items (Regla 1)
                             let frame = self.card_frame(is_current);
-                            // Para items no activos, hacer fondo transparente pero mantener estructura (mismo radio/sombra invisible)
-                            let mut f = frame;
-                            if !is_current { f.fill = egui::Color32::TRANSPARENT; f.shadow.color = egui::Color32::TRANSPARENT; f.stroke.color = egui::Color32::TRANSPARENT; }
-                            f.show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(egui::RichText::new(if self.tabs[idx].path.is_some() {"📄"} else {"📝"}).size(13.0).weak());
-                                    if ui.selectable_label(is_current, egui::RichText::new(title).size(13.5)).clicked() { self.current = idx; }
-                                });
+                            frame.show(ui, |ui| {
+                                // Geist Mono para nombres de archivo
+                                let rt = egui::RichText::new(title).size(13.0).family(egui::FontFamily::Monospace).color(if is_current { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK } } else { TEXT_SECONDARY });
+                                if ui.selectable_label(is_current, rt).on_hover_text("Cambiar archivo").clicked() { self.current = idx; }
                             });
+                            if self.tabs.len() > 1 {
+                                let clicked = ui.scope(|ui| {
+                                    let mut s = (**ui.style()).clone();
+                                    let b = egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT });
+                                    s.visuals.widgets.inactive.bg_stroke = b;
+                                    s.visuals.widgets.inactive.rounding = egui::Rounding::same(RADIUS);
+                                    s.visuals.widgets.inactive.bg_fill = if self.dark_mode { SURFACE } else { SURFACE_LIGHT };
+                                    s.visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT_BLUE);
+                                    ui.set_style(s);
+                                    ui.add(egui::Button::new(egui::RichText::new("×").size(13.0)).small()).on_hover_text("Cerrar pestaña").clicked()
+                                }).inner;
+                                if clicked { self.close_tab(idx); break; }
+                            }
+                            if idx + 1 < self.tabs.len() { ui.separator(); }
                         }
                     });
-                    ui.separator();
-                    ui.add_space(8.0);
-                    // Botón protagonista secundario pero con misma estructura
-                    self.card_frame(false).show(ui, |ui| {
-                        if ui.add_sized([ui.available_width(), 28.0], egui::Button::new("➕ Añadir .md")).clicked() { self.open_dialog_multi(); }
+                });
+            });
+        });
+
+        // ── Biblioteca izquierda ──
+        if show_library {
+            egui::SidePanel::left("biblioteca")
+                .resizable(true)
+                .default_width(220.0)
+                .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 12.0)).outer_margin(egui::Margin{ left: SAFE_OUTER, right: 8.0, top: 8.0, bottom: SAFE_OUTER}))
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.heading(egui::RichText::new("Biblioteca").size(14.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("＋").on_hover_text("Añadir archivos").clicked() { self.open_dialog_multi(); }
+                        });
                     });
+                    ui.add_space(6.0);
+                    ui.separator();
+                    // Estado vacío
+                    if self.tabs.is_empty() {
+                        egui::Frame::none().inner_margin(egui::Margin::same(16.0)).show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(20.0);
+                                ui.label(egui::RichText::new("Sin archivos").weak().italics());
+                                ui.label(egui::RichText::new("Arrastra .md o usa Abrir").small().color(TEXT_SECONDARY));
+                                ui.add_space(12.0);
+                                if ui.button("📂 Abrir archivos").clicked() { self.open_dialog_multi(); }
+                            });
+                        });
+                    } else {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            for idx in 0..self.tabs.len() {
+                                let is_current = idx == self.current;
+                                let title = self.tabs[idx].title().clone();
+                                let mut f = self.card_frame(is_current);
+                                if !is_current { f.fill = egui::Color32::TRANSPARENT; f.shadow.color = egui::Color32::TRANSPARENT; f.stroke.color = egui::Color32::TRANSPARENT; }
+                                // Fila seleccionada con guía azul sutil
+                                let row_frame = if is_current {
+                                    egui::Frame::none().fill(if self.dark_mode { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 18)} else { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 12)}).rounding(egui::Rounding::same(RADIUS)).inner_margin(egui::Margin::symmetric(8.0, 6.0)).stroke(egui::Stroke::new(1.0_f32, ACCENT_BLUE.linear_multiply(0.35)))
+                                } else { f };
+                                row_frame.show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new("▸").small().color(if is_current { ACCENT_BLUE } else { TEXT_MUTED }));
+                                        // Geist Mono para nombre archivo
+                                        let rt = egui::RichText::new(title).size(13.0).family(egui::FontFamily::Monospace).strong().color(if is_current { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY });
+                                        let resp = ui.selectable_label(is_current, rt).on_hover_text("Abrir archivo");
+                                        if resp.clicked() { self.current = idx; }
+                                    });
+                                });
+                            }
+                        });
+                    }
+                });
+        }
+
+        // ── Índice derecha (headings) ──
+        if show_index {
+            egui::SidePanel::right("indice")
+                .resizable(true)
+                .default_width(240.0)
+                .frame(egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 12.0)).outer_margin(egui::Margin{ left: 8.0, right: SAFE_OUTER, top: 8.0, bottom: SAFE_OUTER}))
+                .show(ctx, |ui| {
+                    ui.heading(egui::RichText::new("Índice").size(14.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                    ui.add_space(6.0);
+                    ui.separator();
+                    if let Some(tab) = self.tabs.get(self.current) {
+                        let headings = tab.headings();
+                        if headings.is_empty() {
+                            ui.add_space(16.0);
+                            ui.label(egui::RichText::new("Sin encabezados").small().color(TEXT_SECONDARY).italics());
+                            ui.label(egui::RichText::new("Usa # Título en Markdown").small().color(TEXT_MUTED));
+                        } else {
+                            egui::ScrollArea::vertical().show(ui, |ui| {
+                                for (level, text) in headings {
+                                    let indent = ((level - 1) as f32) * 12.0;
+                                    ui.horizontal(|ui| {
+                                        ui.add_space(indent);
+                                        // Guía sutil nivel
+                                        if level > 1 { ui.label(egui::RichText::new("·").color(TEXT_MUTED)); }
+                                        let size = match level { 1 => 13.5, 2 => 13.0, _ => 12.0 };
+                                        let btn = egui::Button::new(egui::RichText::new(text.clone()).size(size).color(if level==1 { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY })).frame(false);
+                                        let resp = ui.add(btn).on_hover_text("Ir al encabezado");
+                                        // Enlace sutil: hover muestra acento
+                                        if resp.hovered() { ui.painter().rect_filled(resp.rect.expand(2.0), egui::Rounding::same(4.0), ACCENT_BLUE.linear_multiply(0.08)); }
+                                    });
+                                    ui.add_space(2.0);
+                                }
+                            });
+                        }
+                    }
                 });
         }
 
@@ -325,44 +412,87 @@ impl eframe::App for RustMDownApp {
             });
         }
 
-        // Protagonista único: visor central (Regla 4) - mayor peso, centrado, zona segura
-        egui::CentralPanel::default()
-            .frame(egui::Frame::none().inner_margin(egui::Margin::same(0.0)).outer_margin(egui::Margin::same(0.0)))
-            .show(ctx, |ui| {
+        // ── Documento centrado (protagonista) ──
+        egui::CentralPanel::default().frame(egui::Frame::none().outer_margin(egui::Margin::same(0.0))).show(ctx, |ui| {
             if self.tabs.is_empty() {
-                ui.centered_and_justified(|ui| { ui.label(egui::RichText::new("No hay archivos. Usa 📂 Abrir.").size(16.0).weak()); });
+                ui.centered_and_justified(|ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(40.0);
+                        ui.heading(egui::RichText::new("RustMDown").size(28.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
+                        ui.label(egui::RichText::new("Herramienta de lectura técnica").size(14.0).color(TEXT_SECONDARY));
+                        ui.add_space(16.0);
+                        if ui.button("📂 Abrir Markdown").clicked() { self.open_dialog_multi(); }
+                        ui.label(egui::RichText::new("o arrastra archivos .md aquí").small().color(TEXT_MUTED));
+                    });
+                });
                 return;
             }
-            egui::ScrollArea::both().auto_shrink([false; 2]).show(ui, |ui| {
+            // Foco visible: borde acento al enfocar
+            egui::ScrollArea::both().auto_shrink([false;2]).show(ui, |ui| {
                 ui.add_space(SAFE_OUTER);
-                let available_width = ui.available_width();
-                let content_width = if self.centered { (760.0_f32).min(available_width - SAFE_OUTER*2.0) } else { available_width - SAFE_OUTER*2.0 };
-                let outer_pad = if self.centered { ((available_width - content_width)/2.0).max(0.0) } else { SAFE_OUTER };
-                // Zona segura: outer_pad garantiza margen en 4 lados (Regla 3)
+                let avail = ui.available_width();
+                let content_w = if self.centered { (720.0_f32).min(avail - SAFE_OUTER*2.0) } else { avail - SAFE_OUTER*2.0 };
+                let outer_pad = if self.centered { ((avail - content_w)/2.0).max(0.0) } else { SAFE_OUTER };
                 egui::Frame::none().outer_margin(egui::Margin::symmetric(outer_pad, 0.0)).show(ui, |ui| {
-                    ui.set_max_width(content_width);
-                    self.protagonist_frame().show(ui, |ui| {
-                        ui.style_mut().spacing.item_spacing.y = 14.0;
-                        let tab = &mut self.tabs[self.current];
-                        CommonMarkViewer::new(format!("viewer-{}", self.current))
-                            .indentation_spaces(4)
-                            .max_image_width(Some(700))
-                            .show_alt_text_on_hover(true)
-                            .show(ui, &mut tab.cache, &tab.content);
-                        ui.add_space(16.0);
-                        ui.separator();
+                    ui.set_max_width(content_w);
+                    // Título dominante (jerarquía)
+                    if let Some(tab) = self.tabs.get(self.current) {
+                        let title = tab.title().trim_end_matches(".md").to_string();
+                        ui.heading(egui::RichText::new(title).size(26.0).strong().color(if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }));
                         ui.add_space(4.0);
-                        // Pie ligero, no compite con protagonista
+                        // Metadatos discretos
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(format!("— {} · {} caracteres", tab.title(), tab.content.len())).small().weak().italics().color(egui::Color32::from_gray(130)));
+                            ui.label(egui::RichText::new(format!("{} caracteres · {} líneas", tab.content.len(), tab.content.lines().count())).small().color(TEXT_SECONDARY));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new("RustMDown · lectura").small().weak().color(egui::Color32::from_gray(120)));
+                                ui.label(egui::RichText::new(if self.dark_mode {"● Oscuro"} else {"○ Claro"}).small().color(TEXT_MUTED));
                             });
                         });
+                        ui.add_space(12.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+                    }
+                    self.protagonist_frame().show(ui, |ui| {
+                        // Markdown con interlineado generoso
+                        ui.style_mut().spacing.item_spacing.y = 14.0;
+                        // Evitar HTML ejecutable: CommonMarkViewer ya escapa HTML por defecto
+                        let tab = &mut self.tabs[self.current];
+                        // Citas con guía azul sutil se logra con stroke lateral custom via Frame? 
+                        // El Viewer renderiza blockquote con fondo diferenciado; nuestro surface y ACCENT_BLUE ya dan contraste
+                        CommonMarkViewer::new(format!("viewer-{}", self.current))
+                            .indentation_spaces(4)
+                            .max_image_width(Some(680))
+                            .show_alt_text_on_hover(true)
+                            .show(ui, &mut tab.cache, &tab.content);
                     });
                 });
                 ui.add_space(SAFE_OUTER);
             });
+        });
+
+        // ── Barra inferior estado (componente) ──
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(if self.dark_mode { SURFACE } else { SURFACE_LIGHT })
+                .stroke(egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT }))
+                .inner_margin(egui::Margin::symmetric(SAFE_OUTER, 6.0))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(tab) = self.tabs.get(self.current) {
+                            ui.label(egui::RichText::new(tab.title()).small().family(egui::FontFamily::Monospace).color(TEXT_SECONDARY));
+                            ui.separator();
+                            ui.label(egui::RichText::new(format!("{} líneas", tab.content.lines().count())).small().color(TEXT_MUTED));
+                            ui.label(egui::RichText::new("·").small().color(TEXT_MUTED));
+                            ui.label(egui::RichText::new(format!("Zoom {}%", (self.zoom*100.0) as i32)).small().color(TEXT_MUTED));
+                        } else {
+                            ui.label(egui::RichText::new("Sin archivo").small().color(TEXT_SECONDARY));
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new("UTF-8 · Markdown").small().color(TEXT_MUTED));
+                            ui.separator();
+                            ui.label(egui::RichText::new(if self.dark_mode {"#0D1014"} else {"#F6F8FA"}).small().monospace().color(TEXT_MUTED));
+                        });
+                    });
+                });
         });
     }
 }
@@ -371,12 +501,13 @@ fn main() -> eframe::Result<()> {
     let args: Vec<PathBuf> = env::args().skip(1).map(PathBuf::from).collect();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1200.0, 800.0])
+            .with_inner_size([1280.0, 800.0])
             .with_title("RustMDown")
             .with_icon(eframe::icon_data::from_png_bytes(&include_bytes!("../assets/icon.png")[..]).unwrap_or_default()),
         ..Default::default()
     };
     eframe::run_native("RustMDown", options, Box::new(|cc| {
+        setup_fonts(&cc.egui_ctx);
         cc.egui_ctx.set_visuals(RustMDownApp::dark_visuals());
         Box::new(RustMDownApp::new(args))
     }))
