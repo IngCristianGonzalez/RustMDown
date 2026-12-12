@@ -22,7 +22,7 @@ const SAFE_OUTER: f32 = 16.0;
 
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    // Geist para interfaz
+    // Geist para interfaz - mantener fallback por defecto para emoji y símbolos
     fonts.font_data.insert(
         "Geist".to_owned(),
         egui::FontData::from_static(include_bytes!("../assets/fonts/Geist-Regular.ttf")),
@@ -31,7 +31,6 @@ fn setup_fonts(ctx: &egui::Context) {
         "Geist_Bold".to_owned(),
         egui::FontData::from_static(include_bytes!("../assets/fonts/Geist-Bold.ttf")),
     );
-    // Geist Mono para código y nombres de archivo
     fonts.font_data.insert(
         "GeistMono".to_owned(),
         egui::FontData::from_static(include_bytes!("../assets/fonts/GeistMono-Regular.ttf")),
@@ -40,15 +39,10 @@ fn setup_fonts(ctx: &egui::Context) {
         "GeistMono_Bold".to_owned(),
         egui::FontData::from_static(include_bytes!("../assets/fonts/GeistMono-Bold.ttf")),
     );
-    // Familias: Geist para Proportional, GeistMono para Monospace
-    fonts.families.insert(
-        egui::FontFamily::Proportional,
-        vec!["Geist".to_owned()],
-    );
-    fonts.families.insert(
-        egui::FontFamily::Monospace,
-        vec!["GeistMono".to_owned()],
-    );
+    // Insertar Geist al frente pero mantener fallback (emoji, símbolos) - fix "?" iconos
+    fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "Geist".to_owned());
+    fonts.families.entry(egui::FontFamily::Monospace).or_default().insert(0, "GeistMono".to_owned());
+    // Asegurar que Proportional tenga fallback a default y Monospace también
     ctx.set_fonts(fonts);
 }
 
@@ -95,6 +89,7 @@ struct RustMDownApp {
     show_library: bool,
     show_index: bool,
     dark_mode: bool,
+    scroll_target: Option<f32>,
 }
 
 impl RustMDownApp {
@@ -108,6 +103,7 @@ impl RustMDownApp {
             show_library: true,
             show_index: true,
             dark_mode: true,
+            scroll_target: None,
         };
         if paths.is_empty() {
             let default = PathBuf::from("example.md");
@@ -420,7 +416,9 @@ impl eframe::App for RustMDownApp {
                         } else {
                             egui::ScrollArea::vertical().show(ui, |ui| {
                                 ui.spacing_mut().item_spacing.y = 6.0;
-                                for (level, text) in headings {
+                                for (h_idx, (level, text)) in headings.iter().enumerate() {
+                                    let level = *level;
+                                    let text = text.clone();
                                     let indent = ((level - 1) as f32) * 10.0;
                                     let (icon, icon_color) = match level {
                                         1 => ("◆", ACCENT_BLUE),
@@ -443,7 +441,10 @@ impl eframe::App for RustMDownApp {
                                                 let mut rt = egui::RichText::new(text.clone()).size(size).color(weight_color);
                                                 if is_h1 { rt = rt.strong(); }
                                                 let btn = egui::Button::new(rt).frame(false);
-                                                let resp = ui.add(btn).on_hover_text("Ir al encabezado");
+                                                let resp = ui.add(btn).on_hover_text("Ir al encabezado — clic para saltar");
+                                                if resp.clicked() {
+                                                    self.scroll_target = Some(h_idx as f32 * 180.0);
+                                                }
                                                 if resp.hovered() {
                                                     ui.painter().rect_filled(resp.rect.expand(2.0), egui::Rounding::same(4.0), ACCENT_BLUE.linear_multiply(0.08));
                                                 }
@@ -479,8 +480,12 @@ impl eframe::App for RustMDownApp {
                 });
                 return;
             }
-            // Foco visible: borde acento al enfocar
-            egui::ScrollArea::both().auto_shrink([false;2]).show(ui, |ui| {
+            // Índice funcional: scroll estimado al heading
+            let mut scroll_area = egui::ScrollArea::both().auto_shrink([false;2]);
+            if let Some(offset) = self.scroll_target.take() {
+                scroll_area = scroll_area.vertical_scroll_offset(offset);
+            }
+            scroll_area.show(ui, |ui| {
                 ui.add_space(SAFE_OUTER);
                 let avail = ui.available_width();
                 let content_w = if self.centered { (720.0_f32).min(avail - SAFE_OUTER*2.0) } else { avail - SAFE_OUTER*2.0 };
