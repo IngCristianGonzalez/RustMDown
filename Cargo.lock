@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "rustmdown"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "eframe",
  "egui_commonmark",

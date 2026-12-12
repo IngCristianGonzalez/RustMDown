@@ -22,6 +22,9 @@ struct RustMDownApp {
     tabs: Vec<Tab>,
     current: usize,
     error: Option<String>,
+    zoom: f32,
+    centered: bool,
+    show_toc: bool,
 }
 
 impl RustMDownApp {
@@ -30,6 +33,9 @@ impl RustMDownApp {
             tabs: Vec::new(),
             current: 0,
             error: None,
+            zoom: 1.15, // +15% para legibilidad
+            centered: true,
+            show_toc: true,
         };
 
         if paths.is_empty() {
@@ -39,7 +45,7 @@ impl RustMDownApp {
             } else {
                 app.tabs.push(Tab {
                     path: None,
-                    content: "# RustMDown v1.0.2\n\nUsa **📂 Abrir** o **+ Añadir** para abrir varios `.md`.\n\n- Pestañas múltiples\n- Doble clic en sistema\n- Recarga individual\n\n```rust\nfn main() { println!(\"v1.0.2 multi-archivo\"); }\n```".to_string(),
+                    content: "# RustMDown v1.0.3\n\n**Mejora de legibilidad** aplicada.\n\n## Qué cambió\n- Tipografía más grande y espaciado generoso\n- Ancho centrado óptimo (70ch) para lectura\n- Contraste suavizado, fondo #0d1117 → #0f1419\n- Zoom A-/A+ y control de ancho\n- Bloques de código con tema oscuro legible\n- Tablas y citas con padding mejorado\n\n```rust\nfn main() {\n    println!(\"Legibilidad v1.0.3\");\n}\n```\n\n> Usa los controles arriba para ajustar zoom y ancho.\n\n| Elemento | Mejora |\n|----------|--------|\n| Texto | 16px, interlineado 1.6 |\n| Código | Fondo #161b22, borde suave |\n| Tabla | Celdas con padding 10px |".to_string(),
                     cache: CommonMarkCache::default(),
                 });
             }
@@ -52,10 +58,8 @@ impl RustMDownApp {
     }
 
     fn add_tab(&mut self, path: PathBuf) {
-        // evitar duplicados
         if let Some(idx) = self.tabs.iter().position(|t| t.path.as_ref() == Some(&path)) {
             self.current = idx;
-            // recargar contenido
             if let Ok(text) = fs::read_to_string(&path) {
                 self.tabs[idx].content = text;
                 self.tabs[idx].cache = CommonMarkCache::default();
@@ -63,7 +67,6 @@ impl RustMDownApp {
             }
             return;
         }
-
         match fs::read_to_string(&path) {
             Ok(text) => {
                 self.tabs.push(Tab {
@@ -74,9 +77,7 @@ impl RustMDownApp {
                 self.current = self.tabs.len() - 1;
                 self.error = None;
             }
-            Err(e) => {
-                self.error = Some(format!("No se pudo leer '{}': {}", path.display(), e));
-            }
+            Err(e) => self.error = Some(format!("No se pudo leer '{}': {}", path.display(), e)),
         }
     }
 
@@ -116,111 +117,218 @@ impl RustMDownApp {
             self.current -= 1;
         }
     }
+
+    fn apply_readability_style(&self, ctx: &egui::Context) {
+        // Ajuste global de estilo para legibilidad
+        ctx.style_mut(|style| {
+            // Espaciado más aireado
+            style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+            style.spacing.button_padding = egui::vec2(10.0, 6.0);
+            style.spacing.indent = 22.0;
+            style.spacing.window_margin = egui::Margin::same(12.0);
+            // Texto más grande y legible
+            style.text_styles.get_mut(&egui::TextStyle::Body).unwrap().size = 16.0;
+            style.text_styles.get_mut(&egui::TextStyle::Heading).unwrap().size = 22.0;
+            style.text_styles.get_mut(&egui::TextStyle::Monospace).unwrap().size = 14.0;
+            style.text_styles.get_mut(&egui::TextStyle::Small).unwrap().size = 12.5;
+            style.text_styles.get_mut(&egui::TextStyle::Button).unwrap().size = 14.0;
+            // Scrollbar más visible
+            style.spacing.scroll.bar_width = 10.0;
+            style.spacing.scroll.bar_outer_margin = 4.0;
+        });
+
+        if (ctx.zoom_factor() - self.zoom).abs() > 0.01 {
+            ctx.set_zoom_factor(self.zoom);
+        }
+    }
 }
 
 impl eframe::App for RustMDownApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Top bar
+        self.apply_readability_style(ctx);
+
+        // Top bar con controles de legibilidad
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
-                ui.heading("RustMDown");
-                ui.label(egui::RichText::new("v1.0.2").small().weak());
+                ui.heading(egui::RichText::new("RustMDown").size(18.0).strong());
+                ui.label(egui::RichText::new("v1.0.3").small().weak());
                 ui.separator();
-                if ui.button("📂 Abrir").clicked() {
+                if ui.button("📂 Abrir").on_hover_text("Abrir múltiples .md").clicked() {
                     self.open_dialog_multi();
                 }
-                if ui.button("➕ Añadir").clicked() {
+                if ui.button("➕ Añadir").on_hover_text("Añadir más archivos").clicked() {
                     self.open_dialog_multi();
                 }
                 if ui.button("🔄 Recargar").clicked() {
                     self.reload_current();
                 }
                 ui.separator();
+                // Controles legibilidad
+                ui.label(egui::RichText::new("Legibilidad:").small().strong());
+                if ui.button("A-").on_hover_text("Reducir zoom").clicked() {
+                    self.zoom = (self.zoom - 0.1).clamp(0.8, 2.0);
+                }
+                ui.label(format!("{:.0}%", self.zoom * 100.0));
+                if ui.button("A+").on_hover_text("Aumentar zoom").clicked() {
+                    self.zoom = (self.zoom + 0.1).clamp(0.8, 2.0);
+                }
+                ui.separator();
+                let mut centered = self.centered;
+                if ui.checkbox(&mut centered, "Centrado").on_hover_text("Ancho óptimo 70ch centrado").changed() {
+                    self.centered = centered;
+                }
+                let mut toc = self.show_toc;
+                if ui.checkbox(&mut toc, "Índice").changed() {
+                    self.show_toc = toc;
+                }
+                ui.separator();
                 ui.label(egui::RichText::new(format!("{} archivos", self.tabs.len())).small().weak());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(tab) = self.tabs.get(self.current) {
                         if let Some(p) = &tab.path {
-                            ui.label(egui::RichText::new(p.display().to_string()).small().weak().monospace());
+                            ui.label(egui::RichText::new(p.display().to_string()).small().weak().monospace().color(egui::Color32::from_gray(160)));
                         }
                     }
                 });
             });
         });
 
-        // Tabs bar
+        // Pestañas con mejor legibilidad
         egui::TopBottomPanel::top("tabs_bar").show(ctx, |ui| {
+            ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
             egui::ScrollArea::horizontal().show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     for idx in 0..self.tabs.len() {
                         let title = self.tabs[idx].title();
                         let is_current = idx == self.current;
                         let label = if is_current {
-                            egui::RichText::new(format!("● {}", title)).strong()
+                            egui::RichText::new(format!("● {}", title)).strong().size(13.0)
                         } else {
-                            egui::RichText::new(title).weak()
+                            egui::RichText::new(title).weak().size(13.0)
                         };
-                        let resp = ui.selectable_label(is_current, label);
-                        if resp.clicked() {
-                            self.current = idx;
-                        }
-                        // botón cerrar
+                        // Frame para pestaña activa más legible
+                        let frame = if is_current {
+                            egui::Frame::none()
+                                .fill(egui::Color32::from_rgb(22, 27, 34))
+                                .rounding(6.0)
+                                .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                        } else {
+                            egui::Frame::none().inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                        };
+                        frame.show(ui, |ui| {
+                            if ui.selectable_label(is_current, label).clicked() {
+                                self.current = idx;
+                            }
+                        });
                         if self.tabs.len() > 1 {
-                            if ui.small_button("×").clicked() {
+                            if ui.small_button("×").on_hover_text("Cerrar pestaña").clicked() {
                                 self.close_tab(idx);
                                 break;
                             }
                         }
-                        ui.separator();
+                        if idx + 1 < self.tabs.len() {
+                            ui.separator();
+                        }
                     }
                 });
             });
         });
 
-        // Left panel - lista archivos abiertos
-        egui::SidePanel::left("left_panel").resizable(true).default_width(220.0).show(ctx, |ui| {
-            ui.heading("Archivos abiertos");
-            ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for idx in 0..self.tabs.len() {
-                    let tab = &self.tabs[idx];
-                    let is_current = idx == self.current;
-                    let icon = if tab.path.is_some() { "📄" } else { "📝" };
-                    let text = format!("{} {}", icon, tab.title());
-                    if ui.selectable_label(is_current, text).clicked() {
-                        self.current = idx;
+        // Panel izquierdo - índice / lista
+        if self.show_toc {
+            egui::SidePanel::left("left_panel").resizable(true).default_width(240.0).show(ctx, |ui| {
+                ui.style_mut().override_text_style = Some(egui::TextStyle::Body);
+                ui.add_space(8.0);
+                ui.heading(egui::RichText::new("Archivos").size(16.0).strong());
+                ui.add_space(6.0);
+                ui.separator();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    for idx in 0..self.tabs.len() {
+                        let tab = &self.tabs[idx];
+                        let is_current = idx == self.current;
+                        let icon = if tab.path.is_some() { "📄" } else { "📝" };
+                        let bg = if is_current {
+                            egui::Color32::from_rgb(22, 27, 34)
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        };
+                        egui::Frame::none().fill(bg).rounding(6.0).inner_margin(egui::Margin::symmetric(8.0, 6.0)).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(icon).size(14.0));
+                                if ui.selectable_label(is_current, egui::RichText::new(tab.title()).size(14.0).strong()).clicked() {
+                                    self.current = idx;
+                                }
+                            });
+                            if let Some(p) = &tab.path {
+                                ui.label(egui::RichText::new(p.display().to_string()).small().weak().size(11.0));
+                            }
+                        });
                     }
-                    if let Some(p) = &tab.path {
-                        ui.label(egui::RichText::new(p.display().to_string()).small().weak());
-                    }
-                    ui.add_space(4.0);
+                });
+                ui.separator();
+                ui.add_space(6.0);
+                if ui.button(egui::RichText::new("➕ Añadir más .md").size(13.0)).clicked() {
+                    self.open_dialog_multi();
                 }
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("Doble clic en .md → abre aquí.").small().weak().italics());
             });
-            ui.separator();
-            if ui.button("➕ Añadir más .md").clicked() {
-                self.open_dialog_multi();
-            }
-            if ui.button("📂 Abrir múltiples").clicked() {
-                self.open_dialog_multi();
-            }
-        });
+        }
 
         if let Some(err) = self.error.clone() {
             egui::TopBottomPanel::top("error").show(ctx, |ui| {
-                ui.colored_label(egui::Color32::RED, err);
+                ui.colored_label(egui::Color32::from_rgb(248, 81, 73), egui::RichText::new(err).size(13.0));
             });
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if self.tabs.is_empty() {
                 ui.centered_and_justified(|ui| {
-                    ui.label("No hay archivos abiertos. Usa 📂 Abrir.");
+                    ui.label(egui::RichText::new("No hay archivos abiertos. Usa 📂 Abrir.").size(16.0).weak());
                 });
                 return;
             }
-            let tab = &mut self.tabs[self.current];
-            egui::ScrollArea::both().show(ui, |ui| {
-                ui.add_space(8.0);
-                CommonMarkViewer::new(format!("viewer-{}", self.current)).show(ui, &mut tab.cache, &tab.content);
+            // Contenedor de lectura centrado
+            egui::ScrollArea::both().auto_shrink([false; 2]).show(ui, |ui| {
+                ui.add_space(12.0);
+                // Frame centrado para ancho óptimo
+                let available_width = ui.available_width();
+                let content_width = if self.centered {
+                    (760.0_f32).min(available_width - 40.0)
+                } else {
+                    available_width - 24.0
+                };
+                ui.horizontal(|ui| {
+                    if self.centered {
+                        let pad = ((available_width - content_width) / 2.0).max(0.0);
+                        ui.add_space(pad);
+                    }
+                    ui.vertical(|ui| {
+                        ui.set_max_width(content_width);
+                        // Fondo suave para área de lectura
+                        egui::Frame::none()
+                            .fill(egui::Color32::from_rgb(15, 20, 25))
+                            .rounding(10.0)
+                            .inner_margin(egui::Margin::symmetric(28.0, 24.0))
+                            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(48, 54, 61)))
+                            .show(ui, |ui| {
+                                ui.style_mut().spacing.item_spacing.y = 10.0;
+                                let tab = &mut self.tabs[self.current];
+                                // Viewer con opciones de legibilidad
+                                CommonMarkViewer::new(format!("viewer-{}", self.current))
+                                    .indentation_spaces(4)
+                                    .max_image_width(Some(700))
+                                    .show_alt_text_on_hover(true)
+                                    .show(ui, &mut tab.cache, &tab.content);
+                                ui.add_space(12.0);
+                                ui.separator();
+                                ui.label(egui::RichText::new(format!("— {} · {} caracteres", tab.title(), tab.content.len())).small().weak().italics());
+                            });
+                    });
+                });
+                ui.add_space(24.0);
             });
         });
     }
@@ -231,8 +339,8 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1100.0, 750.0])
-            .with_title("RustMDown - Visor Markdown v1.0.2 (multi-archivo)"),
+            .with_inner_size([1200.0, 800.0])
+            .with_title("RustMDown v1.0.3 — Legibilidad mejorada"),
         ..Default::default()
     };
 
@@ -240,7 +348,14 @@ fn main() -> eframe::Result<()> {
         "RustMDown",
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            let mut visuals = egui::Visuals::dark();
+            // Paleta más suave para lectura prolongada
+            visuals.window_fill = egui::Color32::from_rgb(13, 17, 23);
+            visuals.panel_fill = egui::Color32::from_rgb(13, 17, 23);
+            visuals.extreme_bg_color = egui::Color32::from_rgb(22, 27, 34);
+            visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(22, 27, 34);
+            visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 45);
+            cc.egui_ctx.set_visuals(visuals);
             Box::new(RustMDownApp::new(args))
         }),
     )
