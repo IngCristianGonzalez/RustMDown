@@ -167,9 +167,20 @@ impl RustMDownApp {
     fn card_frame(&self, active: bool) -> egui::Frame {
         let rounding = egui::Rounding::same(RADIUS);
         let stroke = egui::Stroke::new(1.0_f32, if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT });
-        let fill = if active { if self.dark_mode { SURFACE } else { SURFACE_LIGHT } } else { egui::Color32::TRANSPARENT };
-        let shadow = egui::epaint::Shadow { extrusion: 8.0, color: if self.dark_mode { egui::Color32::from_black_alpha(30) } else { egui::Color32::from_black_alpha(10) } };
-        egui::Frame::none().rounding(rounding).stroke(stroke).fill(fill).shadow(shadow).inner_margin(egui::Margin::symmetric(10.0, 6.0))
+        // Fix transparencia: no usar TRANSPARENT para inactivos, usar fondo sólido del panel para evitar ghosting al hacer scroll con MD grandes
+        let fill = if active {
+            if self.dark_mode { SURFACE } else { SURFACE_LIGHT }
+        } else {
+            if self.dark_mode { BG_CARBON } else { BG_LIGHT }
+        };
+        let shadow_color = if active {
+            if self.dark_mode { egui::Color32::from_black_alpha(30) } else { egui::Color32::from_black_alpha(10) }
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        let shadow = egui::epaint::Shadow { extrusion: if active { 8.0 } else { 2.0 }, color: shadow_color };
+        let stroke_color = if active { if self.dark_mode { BORDER_DARK } else { BORDER_LIGHT } } else { egui::Color32::from_rgba_unmultiplied(0,0,0,0) };
+        egui::Frame::none().rounding(rounding).stroke(egui::Stroke::new(1.0_f32, stroke_color)).fill(fill).shadow(shadow).inner_margin(egui::Margin::symmetric(10.0, 6.0))
     }
     fn protagonist_frame(&self) -> egui::Frame {
         let rounding = egui::Rounding::same(RADIUS);
@@ -353,8 +364,11 @@ impl eframe::App for RustMDownApp {
                             for idx in 0..self.tabs.len() {
                                 let is_current = idx == self.current;
                                 let title = self.tabs[idx].title().clone();
+                                // Fix: no transparentar, mantener fondo sólido para evitar ghosting
                                 let mut f = self.card_frame(is_current);
-                                if !is_current { f.fill = egui::Color32::TRANSPARENT; f.shadow.color = egui::Color32::TRANSPARENT; f.stroke.color = egui::Color32::TRANSPARENT; }
+                                if !is_current {
+                                    // Mantener el frame ya sólido (BG_CARBON/BG_LIGHT) definido en card_frame, sin transparentar
+                                }
                                 // Fila seleccionada con guía azul sutil
                                 let row_frame = if is_current {
                                     egui::Frame::none().fill(if self.dark_mode { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 18)} else { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 12)}).rounding(egui::Rounding::same(RADIUS)).inner_margin(egui::Margin::symmetric(8.0, 6.0)).stroke(egui::Stroke::new(1.0_f32, ACCENT_BLUE.linear_multiply(0.35)))
@@ -418,7 +432,7 @@ impl eframe::App for RustMDownApp {
                                     let weight_color = if level==1 { if self.dark_mode { TEXT_LIGHT } else { TEXT_DARK }} else { TEXT_SECONDARY };
                                     let is_h1 = level==1;
                                     egui::Frame::none()
-                                        .fill(if is_h1 { if self.dark_mode { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 10)} else { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 8)} } else { egui::Color32::TRANSPARENT })
+                                        .fill(if is_h1 { if self.dark_mode { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 10)} else { egui::Color32::from_rgba_unmultiplied(0x21,0xA8,0xD8, 8)} } else { if self.dark_mode { BG_CARBON } else { BG_LIGHT } })
                                         .rounding(egui::Rounding::same(6.0))
                                         .inner_margin(egui::Margin::symmetric(6.0, 4.0))
                                         .show(ui, |ui| {
