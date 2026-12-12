@@ -255,7 +255,39 @@ impl eframe::App for RustMDownApp {
                             }
                         });
                         if self.tabs.len() > 1 {
-                            if ui.small_button("×").on_hover_text("Cerrar pestaña").clicked() {
+                            // Botón cerrar con borde bien definido
+                            let close_clicked = ui.scope(|ui| {
+                                let mut style = (**ui.style()).clone();
+                                let border = egui::Stroke::new(
+                                    1.0_f32,
+                                    if self.dark_mode {
+                                        egui::Color32::from_rgb(58, 64, 71)
+                                    } else {
+                                        egui::Color32::from_rgb(180, 188, 196)
+                                    },
+                                );
+                                style.visuals.widgets.inactive.bg_stroke = border;
+                                style.visuals.widgets.inactive.rounding = egui::Rounding::same(5.0);
+                                style.visuals.widgets.inactive.bg_fill = if self.dark_mode {
+                                    egui::Color32::from_rgb(33, 38, 45)
+                                } else {
+                                    egui::Color32::from_rgb(240, 243, 246)
+                                };
+                                style.visuals.widgets.hovered.bg_stroke =
+                                    egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(248, 81, 73));
+                                style.visuals.widgets.hovered.bg_fill =
+                                    egui::Color32::from_rgb(248, 81, 73).linear_multiply(0.15);
+                                style.visuals.widgets.hovered.rounding = egui::Rounding::same(5.0);
+                                style.visuals.widgets.active.rounding = egui::Rounding::same(5.0);
+                                ui.set_style(style);
+                                ui.add(
+                                    egui::Button::new(egui::RichText::new("×").size(14.0).strong())
+                                        .small(),
+                                )
+                                .on_hover_text("Cerrar pestaña")
+                                .clicked()
+                            }).inner;
+                            if close_clicked {
                                 self.close_tab(idx);
                                 break;
                             }
