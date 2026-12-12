@@ -25,6 +25,7 @@ struct RustMDownApp {
     zoom: f32,
     centered: bool,
     show_toc: bool,
+    dark_mode: bool,
 }
 
 impl RustMDownApp {
@@ -33,9 +34,10 @@ impl RustMDownApp {
             tabs: Vec::new(),
             current: 0,
             error: None,
-            zoom: 1.15, // +15% para legibilidad
+            zoom: 1.15,
             centered: true,
             show_toc: true,
+            dark_mode: true,
         };
 
         if paths.is_empty() {
@@ -45,7 +47,7 @@ impl RustMDownApp {
             } else {
                 app.tabs.push(Tab {
                     path: None,
-                    content: "# RustMDown v1.0.3\n\n**Mejora de legibilidad** aplicada.\n\n## Qué cambió\n- Tipografía más grande y espaciado generoso\n- Ancho centrado óptimo (70ch) para lectura\n- Contraste suavizado, fondo #0d1117 → #0f1419\n- Zoom A-/A+ y control de ancho\n- Bloques de código con tema oscuro legible\n- Tablas y citas con padding mejorado\n\n```rust\nfn main() {\n    println!(\"Legibilidad v1.0.3\");\n}\n```\n\n> Usa los controles arriba para ajustar zoom y ancho.\n\n| Elemento | Mejora |\n|----------|--------|\n| Texto | 16px, interlineado 1.6 |\n| Código | Fondo #161b22, borde suave |\n| Tabla | Celdas con padding 10px |".to_string(),
+                    content: "# RustMDown\n\n**Legibilidad mejorada**.\n\nUsa **📂 Abrir** o **➕ Añadir** para abrir varios `.md`.\n\n```rust\nfn main() { println!(\"Hola\"); }\n```".to_string(),
                     cache: CommonMarkCache::default(),
                 });
             }
@@ -119,39 +121,60 @@ impl RustMDownApp {
     }
 
     fn apply_readability_style(&self, ctx: &egui::Context) {
-        // Ajuste global de estilo para legibilidad
         ctx.style_mut(|style| {
-            // Espaciado más aireado
-            style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+            style.spacing.item_spacing = egui::vec2(10.0, 14.0); // + interlineado
             style.spacing.button_padding = egui::vec2(10.0, 6.0);
             style.spacing.indent = 22.0;
             style.spacing.window_margin = egui::Margin::same(12.0);
-            // Texto más grande y legible
             style.text_styles.get_mut(&egui::TextStyle::Body).unwrap().size = 16.0;
             style.text_styles.get_mut(&egui::TextStyle::Heading).unwrap().size = 22.0;
             style.text_styles.get_mut(&egui::TextStyle::Monospace).unwrap().size = 14.0;
             style.text_styles.get_mut(&egui::TextStyle::Small).unwrap().size = 12.5;
             style.text_styles.get_mut(&egui::TextStyle::Button).unwrap().size = 14.0;
-            // Scrollbar más visible
             style.spacing.scroll.bar_width = 10.0;
             style.spacing.scroll.bar_outer_margin = 4.0;
         });
-
         if (ctx.zoom_factor() - self.zoom).abs() > 0.01 {
             ctx.set_zoom_factor(self.zoom);
         }
+    }
+
+    fn dark_visuals() -> egui::Visuals {
+        let mut v = egui::Visuals::dark();
+        v.window_fill = egui::Color32::from_rgb(13, 17, 23);
+        v.panel_fill = egui::Color32::from_rgb(13, 17, 23);
+        v.extreme_bg_color = egui::Color32::from_rgb(22, 27, 34);
+        v.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(22, 27, 34);
+        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 45);
+        v
+    }
+
+    fn light_visuals() -> egui::Visuals {
+        let mut v = egui::Visuals::light();
+        v.window_fill = egui::Color32::from_rgb(246, 248, 250);
+        v.panel_fill = egui::Color32::from_rgb(246, 248, 250);
+        v.extreme_bg_color = egui::Color32::from_rgb(255, 255, 255);
+        v.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(255, 255, 255);
+        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(230, 233, 236);
+        v.override_text_color = Some(egui::Color32::from_rgb(36, 41, 47));
+        v
     }
 }
 
 impl eframe::App for RustMDownApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Aplicar tema claro/oscuro
+        ctx.set_visuals(if self.dark_mode {
+            Self::dark_visuals()
+        } else {
+            Self::light_visuals()
+        });
         self.apply_readability_style(ctx);
 
-        // Top bar con controles de legibilidad
+        // Top bar - sin version
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 ui.heading(egui::RichText::new("RustMDown").size(18.0).strong());
-                ui.label(egui::RichText::new("v1.0.3").small().weak());
                 ui.separator();
                 if ui.button("📂 Abrir").on_hover_text("Abrir múltiples .md").clicked() {
                     self.open_dialog_multi();
@@ -163,7 +186,6 @@ impl eframe::App for RustMDownApp {
                     self.reload_current();
                 }
                 ui.separator();
-                // Controles legibilidad
                 ui.label(egui::RichText::new("Legibilidad:").small().strong());
                 if ui.button("A-").on_hover_text("Reducir zoom").clicked() {
                     self.zoom = (self.zoom - 0.1).clamp(0.8, 2.0);
@@ -173,27 +195,38 @@ impl eframe::App for RustMDownApp {
                     self.zoom = (self.zoom + 0.1).clamp(0.8, 2.0);
                 }
                 ui.separator();
-                let mut centered = self.centered;
-                if ui.checkbox(&mut centered, "Centrado").on_hover_text("Ancho óptimo 70ch centrado").changed() {
-                    self.centered = centered;
-                }
-                let mut toc = self.show_toc;
-                if ui.checkbox(&mut toc, "Índice").changed() {
-                    self.show_toc = toc;
+                if ui.checkbox(&mut self.centered, "Centrado").on_hover_text("Ancho óptimo 760px centrado").changed() {}
+                if ui.checkbox(&mut self.show_toc, "Índice").changed() {}
+                ui.separator();
+                // Modo claro/oscuro
+                let mode_label = if self.dark_mode { "☀️ Claro" } else { "🌙 Oscuro" };
+                if ui.button(mode_label).on_hover_text("Cambiar tema").clicked() {
+                    self.dark_mode = !self.dark_mode;
                 }
                 ui.separator();
                 ui.label(egui::RichText::new(format!("{} archivos", self.tabs.len())).small().weak());
+                // Ruta: solo nombre, sin desbordar horizontalmente, truncado
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(tab) = self.tabs.get(self.current) {
                         if let Some(p) = &tab.path {
-                            ui.label(egui::RichText::new(p.display().to_string()).small().weak().monospace().color(egui::Color32::from_gray(160)));
+                            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            // Usar label truncado para no desbordar
+                            let mut job = egui::text::LayoutJob::single_section(name, egui::TextFormat {
+                                font_id: egui::FontId::monospace(11.0),
+                                color: egui::Color32::from_gray(160),
+                                ..Default::default()
+                            });
+                            job.wrap.max_width = 260.0;
+                            job.wrap.max_rows = 1;
+                            job.wrap.break_anywhere = false;
+                            ui.label(egui::WidgetText::from(job).weak());
                         }
                     }
                 });
             });
         });
 
-        // Pestañas con mejor legibilidad
+        // Pestañas
         egui::TopBottomPanel::top("tabs_bar").show(ctx, |ui| {
             ui.style_mut().override_text_style = Some(egui::TextStyle::Small);
             egui::ScrollArea::horizontal().show(ui, |ui| {
@@ -207,12 +240,12 @@ impl eframe::App for RustMDownApp {
                         } else {
                             egui::RichText::new(title).weak().size(13.0)
                         };
-                        // Frame para pestaña activa más legible
                         let frame = if is_current {
                             egui::Frame::none()
-                                .fill(egui::Color32::from_rgb(22, 27, 34))
+                                .fill(if self.dark_mode { egui::Color32::from_rgb(22, 27, 34) } else { egui::Color32::from_rgb(255,255,255) })
                                 .rounding(6.0)
                                 .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                                .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(48, 54, 61)))
                         } else {
                             egui::Frame::none().inner_margin(egui::Margin::symmetric(8.0, 4.0))
                         };
@@ -235,9 +268,9 @@ impl eframe::App for RustMDownApp {
             });
         });
 
-        // Panel izquierdo - índice / lista
+        // Panel izquierdo - sin ruta
         if self.show_toc {
-            egui::SidePanel::left("left_panel").resizable(true).default_width(240.0).show(ctx, |ui| {
+            egui::SidePanel::left("left_panel").resizable(true).default_width(220.0).show(ctx, |ui| {
                 ui.style_mut().override_text_style = Some(egui::TextStyle::Body);
                 ui.add_space(8.0);
                 ui.heading(egui::RichText::new("Archivos").size(16.0).strong());
@@ -250,7 +283,7 @@ impl eframe::App for RustMDownApp {
                         let is_current = idx == self.current;
                         let icon = if tab.path.is_some() { "📄" } else { "📝" };
                         let bg = if is_current {
-                            egui::Color32::from_rgb(22, 27, 34)
+                            if self.dark_mode { egui::Color32::from_rgb(22, 27, 34) } else { egui::Color32::from_rgb(230,233,236) }
                         } else {
                             egui::Color32::TRANSPARENT
                         };
@@ -261,9 +294,7 @@ impl eframe::App for RustMDownApp {
                                     self.current = idx;
                                 }
                             });
-                            if let Some(p) = &tab.path {
-                                ui.label(egui::RichText::new(p.display().to_string()).small().weak().size(11.0));
-                            }
+                            // ruta eliminada para legibilidad
                         });
                     }
                 });
@@ -290,33 +321,35 @@ impl eframe::App for RustMDownApp {
                 });
                 return;
             }
-            // Contenedor de lectura centrado
             egui::ScrollArea::both().auto_shrink([false; 2]).show(ui, |ui| {
                 ui.add_space(12.0);
-                // Frame centrado para ancho óptimo
                 let available_width = ui.available_width();
                 let content_width = if self.centered {
-                    (760.0_f32).min(available_width - 40.0)
+                    (760.0_f32).min(available_width - 32.0)
                 } else {
-                    available_width - 24.0
+                    available_width - 16.0
                 };
-                ui.horizontal(|ui| {
-                    if self.centered {
-                        let pad = ((available_width - content_width) / 2.0).max(0.0);
-                        ui.add_space(pad);
-                    }
-                    ui.vertical(|ui| {
+                // Centrado sin espacio vacío grande: usar outer_margin
+                let outer_pad = if self.centered {
+                    ((available_width - content_width) / 2.0).max(0.0)
+                } else {
+                    0.0
+                };
+                egui::Frame::none()
+                    .outer_margin(egui::Margin::symmetric(outer_pad, 0.0))
+                    .show(ui, |ui| {
                         ui.set_max_width(content_width);
-                        // Fondo suave para área de lectura
+                        let bg = if self.dark_mode { egui::Color32::from_rgb(15, 20, 25) } else { egui::Color32::from_rgb(255,255,255) };
+                        let stroke_col = if self.dark_mode { egui::Color32::from_rgb(48, 54, 61) } else { egui::Color32::from_rgb(208,215,222) };
                         egui::Frame::none()
-                            .fill(egui::Color32::from_rgb(15, 20, 25))
+                            .fill(bg)
                             .rounding(10.0)
                             .inner_margin(egui::Margin::symmetric(28.0, 24.0))
-                            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(48, 54, 61)))
+                            .stroke(egui::Stroke::new(1.0_f32, stroke_col))
                             .show(ui, |ui| {
-                                ui.style_mut().spacing.item_spacing.y = 10.0;
+                                // + interlineado para markdown
+                                ui.style_mut().spacing.item_spacing.y = 14.0;
                                 let tab = &mut self.tabs[self.current];
-                                // Viewer con opciones de legibilidad
                                 CommonMarkViewer::new(format!("viewer-{}", self.current))
                                     .indentation_spaces(4)
                                     .max_image_width(Some(700))
@@ -327,7 +360,6 @@ impl eframe::App for RustMDownApp {
                                 ui.label(egui::RichText::new(format!("— {} · {} caracteres", tab.title(), tab.content.len())).small().weak().italics());
                             });
                     });
-                });
                 ui.add_space(24.0);
             });
         });
@@ -340,7 +372,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 800.0])
-            .with_title("RustMDown v1.0.3 — Legibilidad mejorada"),
+            .with_title("RustMDown"),
         ..Default::default()
     };
 
@@ -348,14 +380,7 @@ fn main() -> eframe::Result<()> {
         "RustMDown",
         options,
         Box::new(|cc| {
-            let mut visuals = egui::Visuals::dark();
-            // Paleta más suave para lectura prolongada
-            visuals.window_fill = egui::Color32::from_rgb(13, 17, 23);
-            visuals.panel_fill = egui::Color32::from_rgb(13, 17, 23);
-            visuals.extreme_bg_color = egui::Color32::from_rgb(22, 27, 34);
-            visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(22, 27, 34);
-            visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 38, 45);
-            cc.egui_ctx.set_visuals(visuals);
+            cc.egui_ctx.set_visuals(RustMDownApp::dark_visuals());
             Box::new(RustMDownApp::new(args))
         }),
     )
